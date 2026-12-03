@@ -1,0 +1,186 @@
+{
+  "id": "szCsTriageDraft2",
+  "name": "CS4 · Triage · 2 Knowledge base answer draft",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Sub-workflow 2 · Answer drafter (RAG-lite)\nKeyword retrieval over the approved knowledge base, then AI drafts a reply in the customer's language citing only those articles.",
+        "height": 220,
+        "width": 440,
+        "color": 5
+      },
+      "id": "6451df36-2155-5359-828a-afce308f67ed",
+      "name": "Note 0",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -460,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "5e37d85e-8651-54c6-b85b-9d104400761d",
+      "name": "Called by parent workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst pick = (o, ...keys) => { for (const k of keys) { if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; } return ''; };\nconst clip = (s, n) => String(s ?? '').slice(0, n);\nfunction gtext(r){\n  if (r && r.error) throw new Error('The free AI model is busy right now (' + clip(JSON.stringify(r.error), 160) + '). Please try again in a minute.');\n  const m = (((r || {}).choices || [])[0] || {}).message;\n  if (!m) throw new Error('The free AI model did not answer (' + clip(JSON.stringify(r), 160) + '). Please try again in a minute.');\n  let t = m.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');\n  t = String(t || '').replace(/【[^】]*】/g, '').trim();\n  if (!t) throw new Error('The free AI model returned an empty answer. Please try again.');\n  return t;\n}\nfunction gjson(r){\n  const t = gtext(r).replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  try { return JSON.parse(t); } catch (e) {\n    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) {} }\n    throw new Error('The free AI model answered in a broken format. Please press back and try again.');\n  }\n}\nfunction gsources(r){\n  const m = ((((r || {}).choices) || [])[0] || {}).message || {}; const out = [];\n  for (const t of (m.executed_tools || [])) {\n    for (const x of String(t.output || '').matchAll(/【\\d+†([^†】]+)†([^】\\s]+)】/g)) {\n      const d = x[2].trim(); const title = x[1].replace(/\\s*L\\d+:\\s*/g, ' ').replace(/\\\\\\|/g, '|').replace(/\\s+/g, ' ').trim();\n      if (/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(d) && !out.find(o => o.title === title)) out.push({ title, uri: 'https://' + d });\n    }\n  }\n  return out;\n}\nconst arr = x => Array.isArray(x) ? x : (x ? [x] : []);\nconst CARD = 'style=\"background:#f6f7fb;border:1px solid #e3e6ef;border-radius:10px;padding:14px 16px;margin:12px 0;text-align:left\"';\nconst H = (t) => '<h3 style=\"margin:18px 0 6px;font-size:16px;text-align:left\">' + t + '</h3>';\nconst P = (t) => '<p style=\"margin:6px 0;text-align:left;line-height:1.5\">' + t + '</p>';\nconst UL = (a) => '<ul style=\"text-align:left;margin:6px 0 6px 18px;line-height:1.5\">' + arr(a).map(x => '<li>' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</li>').join('') + '</ul>';\nconst BADGE = (t, c) => '<span style=\"display:inline-block;padding:3px 10px;border-radius:999px;background:' + c + ';color:#fff;font-size:12px;font-weight:600\">' + esc(t) + '</span>';\nconst TABLE = (rows) => '<table style=\"width:100%;font-size:14px;text-align:left;margin-top:6px\">' + rows.map(r => '<tr><td style=\"color:#666;padding:2px 8px 2px 0;vertical-align:top\">' + esc(r[0]) + '</td><td><b>' + esc(r[1]) + '</b></td></tr>').join('') + '</table>';\nconst GRID = (head, rows) => '<div style=\"overflow-x:auto\"><table style=\"width:100%;border-collapse:collapse;background:#fff;font-size:13px;text-align:left\"><tr style=\"background:#eaecf3\">' + head.map(h => '<th style=\"padding:5px\">' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td style=\"padding:5px;border-top:1px solid #e3e6ef;vertical-align:top\">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';\nconst LANG = l => /bang|বাং/i.test(String(l)) ? 'Bangla written in Bengali script (বাংলা অক্ষরে), never Banglish/Latin letters' : 'English';\nconst BLOG = t => String(t || '').split(/\\n/).map(l => l.trim()).filter(Boolean).map(l => /^#{1,4} /.test(l) ? '<h4 style=\"margin:12px 0 4px;text-align:left\">' + esc(l.replace(/^#+ /, '')) + '</h4>' : P(esc(l))).join('');\nconst nl2br = s => esc(s).replace(/\\n/g, '<br>');\nconst NOTE = '<div style=\"margin:18px 0 6px;padding:10px 12px;border-radius:8px;background:#fff8e1;border:1px solid #f3d27a;font-size:12.5px;text-align:left;line-height:1.5\">⚠️ Note: this public demo runs on free AI models, so accuracy is limited. With paid, better models the output is much better.<br>⚠️ নোট: এই ডেমোতে ফ্রি AI মডেল ব্যবহার করা হয়েছে, তাই নির্ভুলতা সীমিত। পেইড ও উন্নত মডেল ব্যবহার করলে আউটপুট অনেক ভালো হবে।</div>';\nconst FOOT = NOTE + '<p style=\"margin-top:14px;font-size:12px;color:#888;text-align:center\">Demo built with self-hosted n8n + free AI models (Groq gpt-oss / OpenRouter :free) by <a href=\"https://saizul.com/ai-automation-projects/\" target=\"_blank\">Saizul Amin</a>. All data is sample/fake. In production this connects to your real channels, CRM and systems.</p>';\nconst ctx = $input.first().json.ctx || {};\nconst KB = [{\"id\": \"KB-01 Delivery\", \"text\": \"Inside Dhaka delivery takes 1-2 days and costs 70 BDT. Outside Dhaka takes 3-5 days and costs 130 BDT. Orders above 3,000 BDT get free delivery.\"}, {\"id\": \"KB-02 Payment\", \"text\": \"Cash on Delivery, bKash, Nagad and cards are accepted. For COD outside Dhaka the delivery charge is paid in advance by bKash.\"}, {\"id\": \"KB-03 Returns\", \"text\": \"Unused products can be returned within 7 days in original packaging. One free size exchange for clothing.\"}, {\"id\": \"KB-04 Refunds\", \"text\": \"Refunds go to bKash/Nagad within 3-5 working days after the returned item is checked; cards within 7-10 working days.\"}, {\"id\": \"KB-05 Warranty\", \"text\": \"Electronics carry a 1-year warranty that excludes physical and water damage.\"}, {\"id\": \"KB-06 Damaged item\", \"text\": \"If an item arrives damaged, send a photo within 48 hours; we replace it free or refund in full.\"}, {\"id\": \"KB-07 Cancellation\", \"text\": \"Orders can be cancelled free before dispatch. After dispatch, COD orders can be refused but the delivery charge is non-refundable.\"}];\nconst cat = (ctx.cl.category || '').toLowerCase(), msg = String(ctx.ticket.message).toLowerCase();\nconst terms = (cat + ' ' + msg).split(/[^a-z0-9ঀ-৿]+/).filter(w => w.length > 3);\nconst hits = KB.map(d => ({ d, s: terms.reduce((a, w) => a + (d.text.toLowerCase().includes(w) || d.id.toLowerCase().includes(w) ? 1 : 0), 0) })).sort((a, b) => b.s - a.s).filter(x => x.s > 0).slice(0, 3).map(x => x.d);\nctx.kb = hits.map(h => h.id);\nconst prompt = `Draft a support reply in ${LANG(ctx.cl.language)}. Use ONLY these knowledge-base articles: ${JSON.stringify(hits)}. If they do not answer the question, say a specialist will follow up. Ticket: ${JSON.stringify(ctx.ticket)}. Classification: ${JSON.stringify(ctx.cl)}.\nFields: reply (max 90 words, empathetic, cite article ids like [KB-01]), confidence (0-100), needs_human (true/false).`;\nconst _jp = prompt + \"\\n\\nReturn ONLY one valid JSON object, no markdown, no extra text, with exactly this shape: {\\\"reply\\\": string, \\\"confidence\\\": number, \\\"needs_human\\\": true|false}\";\nconst gbody = { model: \"openai/gpt-oss-120b\", temperature: 0.3, reasoning_effort: 'low', max_completion_tokens: 3500, messages: [{ role: 'user', content: _jp }] };\ngbody.response_format = { type: 'json_object' };\n\nreturn [{ json: { ctx, gbody } }];"
+      },
+      "id": "2bd5c85d-a0e6-5753-8d3f-e1a8a67b3329",
+      "name": "Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "groqApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gbody) }}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "ccb193f1-c840-54ae-ade7-533d2d644320",
+      "name": "Free LLM (Groq gpt-oss → OpenRouter :free)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "groqApi": {
+          "id": "GROQ_CREDENTIAL_ID",
+          "name": "Groq"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({}, $('Brief').item.json.gbody, { model: 'nvidia/nemotron-3-ultra-550b-a55b:free', tools: undefined, reasoning_effort: undefined, max_completion_tokens: undefined, max_tokens: 4000 })) }}",
+        "options": {
+          "timeout": 150000
+        }
+      },
+      "id": "e9b0518d-1275-5f0e-9a36-5fcde52d8245",
+      "name": "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        200
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OPENROUTER_CREDENTIAL_ID",
+          "name": "OpenRouter"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 8000
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));\nconst pick = (o, ...keys) => { for (const k of keys) { if (o && o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; } return ''; };\nconst clip = (s, n) => String(s ?? '').slice(0, n);\nfunction gtext(r){\n  if (r && r.error) throw new Error('The free AI model is busy right now (' + clip(JSON.stringify(r.error), 160) + '). Please try again in a minute.');\n  const m = (((r || {}).choices || [])[0] || {}).message;\n  if (!m) throw new Error('The free AI model did not answer (' + clip(JSON.stringify(r), 160) + '). Please try again in a minute.');\n  let t = m.content; if (Array.isArray(t)) t = t.map(x => x.text || '').join('');\n  t = String(t || '').replace(/【[^】]*】/g, '').trim();\n  if (!t) throw new Error('The free AI model returned an empty answer. Please try again.');\n  return t;\n}\nfunction gjson(r){\n  const t = gtext(r).replace(/^```(?:json)?\\s*/i, '').replace(/```\\s*$/, '').trim();\n  try { return JSON.parse(t); } catch (e) {\n    const a = t.indexOf('{'), b = t.lastIndexOf('}');\n    if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e2) {} }\n    throw new Error('The free AI model answered in a broken format. Please press back and try again.');\n  }\n}\nfunction gsources(r){\n  const m = ((((r || {}).choices) || [])[0] || {}).message || {}; const out = [];\n  for (const t of (m.executed_tools || [])) {\n    for (const x of String(t.output || '').matchAll(/【\\d+†([^†】]+)†([^】\\s]+)】/g)) {\n      const d = x[2].trim(); const title = x[1].replace(/\\s*L\\d+:\\s*/g, ' ').replace(/\\\\\\|/g, '|').replace(/\\s+/g, ' ').trim();\n      if (/^[a-z0-9.-]+\\.[a-z]{2,}$/i.test(d) && !out.find(o => o.title === title)) out.push({ title, uri: 'https://' + d });\n    }\n  }\n  return out;\n}\nconst arr = x => Array.isArray(x) ? x : (x ? [x] : []);\nconst CARD = 'style=\"background:#f6f7fb;border:1px solid #e3e6ef;border-radius:10px;padding:14px 16px;margin:12px 0;text-align:left\"';\nconst H = (t) => '<h3 style=\"margin:18px 0 6px;font-size:16px;text-align:left\">' + t + '</h3>';\nconst P = (t) => '<p style=\"margin:6px 0;text-align:left;line-height:1.5\">' + t + '</p>';\nconst UL = (a) => '<ul style=\"text-align:left;margin:6px 0 6px 18px;line-height:1.5\">' + arr(a).map(x => '<li>' + esc(typeof x === 'object' ? JSON.stringify(x) : x) + '</li>').join('') + '</ul>';\nconst BADGE = (t, c) => '<span style=\"display:inline-block;padding:3px 10px;border-radius:999px;background:' + c + ';color:#fff;font-size:12px;font-weight:600\">' + esc(t) + '</span>';\nconst TABLE = (rows) => '<table style=\"width:100%;font-size:14px;text-align:left;margin-top:6px\">' + rows.map(r => '<tr><td style=\"color:#666;padding:2px 8px 2px 0;vertical-align:top\">' + esc(r[0]) + '</td><td><b>' + esc(r[1]) + '</b></td></tr>').join('') + '</table>';\nconst GRID = (head, rows) => '<div style=\"overflow-x:auto\"><table style=\"width:100%;border-collapse:collapse;background:#fff;font-size:13px;text-align:left\"><tr style=\"background:#eaecf3\">' + head.map(h => '<th style=\"padding:5px\">' + esc(h) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td style=\"padding:5px;border-top:1px solid #e3e6ef;vertical-align:top\">' + c + '</td>').join('') + '</tr>').join('') + '</table></div>';\nconst LANG = l => /bang|বাং/i.test(String(l)) ? 'Bangla written in Bengali script (বাংলা অক্ষরে), never Banglish/Latin letters' : 'English';\nconst BLOG = t => String(t || '').split(/\\n/).map(l => l.trim()).filter(Boolean).map(l => /^#{1,4} /.test(l) ? '<h4 style=\"margin:12px 0 4px;text-align:left\">' + esc(l.replace(/^#+ /, '')) + '</h4>' : P(esc(l))).join('');\nconst nl2br = s => esc(s).replace(/\\n/g, '<br>');\nconst NOTE = '<div style=\"margin:18px 0 6px;padding:10px 12px;border-radius:8px;background:#fff8e1;border:1px solid #f3d27a;font-size:12.5px;text-align:left;line-height:1.5\">⚠️ Note: this public demo runs on free AI models, so accuracy is limited. With paid, better models the output is much better.<br>⚠️ নোট: এই ডেমোতে ফ্রি AI মডেল ব্যবহার করা হয়েছে, তাই নির্ভুলতা সীমিত। পেইড ও উন্নত মডেল ব্যবহার করলে আউটপুট অনেক ভালো হবে।</div>';\nconst FOOT = NOTE + '<p style=\"margin-top:14px;font-size:12px;color:#888;text-align:center\">Demo built with self-hosted n8n + free AI models (Groq gpt-oss / OpenRouter :free) by <a href=\"https://saizul.com/ai-automation-projects/\" target=\"_blank\">Saizul Amin</a>. All data is sample/fake. In production this connects to your real channels, CRM and systems.</p>';\nconst ctx = $('Brief').first().json.ctx; const r = $input.first().json;\nctx.d = gjson(r); ctx.d.needs_human = String(ctx.d.needs_human) === 'true' || !ctx.kb.length;\nreturn [{ json: { ctx } }];"
+      },
+      "id": "0e0bb040-bbb7-5aaf-9629-f382a7bad1b9",
+      "name": "Parse",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Free LLM (Groq gpt-oss → OpenRouter :free)": {
+      "main": [
+        [
+          {
+            "node": "Parse",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called by parent workflow": {
+      "main": [
+        [
+          {
+            "node": "Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brief": {
+      "main": [
+        [
+          {
+            "node": "Free LLM (Groq gpt-oss → OpenRouter :free)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Free LLM (Groq gpt-oss → OpenRouter :free) · fallback": {
+      "main": [
+        [
+          {
+            "node": "Parse",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Dhaka",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": []
+}
